@@ -1,4 +1,8 @@
-import { addMessage, getConversation } from "./conversationManager";
+import {
+  addCodingMessage,
+  getCodingConversation,
+} from "./codingConversationManager";
+
 import { CODING_SYSTEM_PROMPT } from "./codingPrompt";
 
 const TJ_BACKEND_URL =
@@ -13,7 +17,7 @@ export async function sendToTJCode(
     throw new Error("Coding request cannot be empty.");
   }
 
-  addMessage("user", message);
+  addCodingMessage("user", message);
 
   try {
     const messages = [
@@ -21,10 +25,7 @@ export async function sendToTJCode(
         role: "system",
         content: CODING_SYSTEM_PROMPT,
       },
-      ...getConversation().map((item) => ({
-        role: item.role,
-        content: item.content,
-      })),
+      ...getCodingConversation(),
     ];
 
     const response = await fetch(TJ_BACKEND_URL, {
@@ -47,7 +48,8 @@ export async function sendToTJCode(
       throw new Error("TJ Code returned an empty response.");
     }
 
-    addMessage("assistant", reply);
+    addCodingMessage("assistant", reply);
+
     return reply;
   } catch (error) {
     console.error("TJ Code error:", error);
