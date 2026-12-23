@@ -8,6 +8,13 @@ import { buildPrompt } from "./promptManager";
 const TJ_BACKEND_URL =
   "https://tj-ai-backend.dalvit587.workers.dev";
 
+const REQUEST_TIMEOUT = 120000;
+const MAX_RETRIES = 2;
+
+function wait(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 export async function sendToTJ(
   userMessage: string
 ): Promise<string> {
@@ -19,37 +26,93 @@ export async function sendToTJ(
 
   addMessage("user", message);
 
-  try {
-    const response = await fetch(TJ_BACKEND_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messages: buildPrompt(getConversation()),
-      }),
-    });
+  let lastError: Error = new Error("TJ request failed.");
 
-    const data = await response.json();
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const controller = new AbortController();
 
-    if (!response.ok) {
-      throw new Error(
-        data.error || "TJ backend request failed."
+    const timeout = setTimeout(
+      () => controller.abort(),
+      REQUEST_TIMEOUT
+    );
+
+    try {
+      const response = await fetch(TJ_BACKEND_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          messages: buildPrompt(getConversation()),
+        }),
+        signal: controller.signal,
+      });
+
+      const rawResponse = await response.text();
+
+      console.log("TJ Backend HTTP Status:", response.status);
+      console.log("TJ Backend Content-Type:",
+        response.headers.get("content-type"));
+      console.log("TJ Backend Raw Response:", rawResponse);
+
+      let data: any;
+
+      try {
+        data = JSON.parse(rawResponse);
+      } catch {
+        throw new Error(
+          `Backend returned non-JSON data (HTTP ${response.status}): ${rawResponse.slice(0, 800)}`
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          `Backend error (${response.status}): ${
+            typeof data.error === "string"
+              ? data.error
+              : rawResponse.slice(0, 800)
+          }`
+        );
+      }
+
+      if (
+        typeof data.reply !== "string" ||
+        !data.reply.trim()
+      ) {
+        throw new Error(
+          `Unexpected backend response format. Received: ${rawResponse.slice(0, 800)}`
+        );
+      }
+
+      const reply = data.reply.trim();
+
+      addMessage("assistant", reply);
+
+      return reply;
+
+    } catch (error) {
+      if (error instanceof Error) {
+        lastError =
+          error.name === "AbortError"
+            ? new Error("TJ request timed out.")
+            : error;
+      } else {
+        lastError = new Error("Unknown TJ backend error.");
+      }
+
+      console.error(
+        `TJ attempt ${attempt + 1} failed:`,
+        lastError
       );
+
+      if (attempt < MAX_RETRIES) {
+        await wait(1000 * (attempt + 1));
+      }
+
+    } finally {
+      clearTimeout(timeout);
     }
-
-    const reply = data.reply?.trim();
-
-    if (!reply) {
-      throw new Error("TJ returned an empty response.");
-    }
-
-    addMessage("assistant", reply);
-
-    return reply;
-
-  } catch (error) {
-    console.error("TJ backend error:", error);
-    throw error;
   }
+
+  throw lastError;
 }

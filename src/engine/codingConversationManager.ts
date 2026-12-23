@@ -10,15 +10,18 @@ let codingConversation: CodingMessage[] = [];
 export function addCodingMessage(
   role: CodingMessageRole,
   content: string
-): void {
-  codingConversation.push({ role, content });
+) {
+  codingConversation.push({
+    role,
+    content,
+  });
 }
 
 export function getCodingConversation(): CodingMessage[] {
   return [...codingConversation];
 }
 
-export function clearCodingConversation(): void {
+export function clearCodingConversation() {
   codingConversation = [];
 }
 
